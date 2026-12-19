@@ -27,18 +27,20 @@ jobs:
       - name: 安装 npm 依赖
         run: npm ci --no-audit --no-fund
 
-      - name: 配置 Android SDK（接受协议，组件由 AGP 自动下载）
+      - name: 配置 Android SDK
         shell: bash
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
-          echo "SDK_ROOT=$SDK_ROOT"
           echo "sdk.dir=$SDK_ROOT" > android/local.properties
           cat android/local.properties
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            # 项目强制要求 CMake 3.31.6；AGP 自动下载有时拿不到，显式安装
+            "$SDKMANAGER" "cmake;3.31.6" || true
+            echo "=== 已安装的 cmake 目录 ==="
+            ls -la "$SDK_ROOT/cmake/" || true
           fi
-          echo "SDK licenses accepted; AGP will auto-download required components."
 
       - name: 赋予 Gradle 执行权限
         run: chmod +x android/gradlew
