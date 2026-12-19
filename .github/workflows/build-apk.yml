@@ -47,7 +47,19 @@ jobs:
 
       - name: 编译 debug APK（含 JS bundle，仅 arm64-v8a 更快）
         working-directory: android
-        run: ./gradlew assembleDebug -PbundleInDebug=true -PreactNativeArchitectures=arm64-v8a --no-daemon
+        run: ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: 验证 APK 内含 JS bundle
+        shell: bash
+        run: |
+          APK=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -1)
+          echo "APK: $APK"
+          if unzip -l "$APK" | grep -qiE "index.android.bundle|\.hbc|assets/.*bundle"; then
+            echo "OK: JS bundle 已打入 APK"
+            unzip -l "$APK" | grep -iE "bundle|\.hbc" | head
+          else
+            echo "ERROR: APK 内没有 JS bundle，安装后会白屏！"; exit 1
+          fi
 
       - name: 上传 APK 产物
         uses: actions/upload-artifact@v4
