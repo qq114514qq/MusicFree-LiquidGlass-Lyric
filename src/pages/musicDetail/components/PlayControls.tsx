@@ -103,9 +103,10 @@ function PlayButton({
             <Animated.View style={animatedStyle}>
                 <GlassSurface
                     shape="full"
-                    blur={false}
+                    blur
+                    intensity={20}
                     tint="coverAccentStrong"
-                    tintAlpha={0.92}
+                    tintAlpha={0.82}
                     style={[styles.play, PLAY_SHAPE[scale]]}
                     contentStyle={styles.playContent}
                 >

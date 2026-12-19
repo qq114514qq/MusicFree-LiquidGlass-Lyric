@@ -11,6 +11,7 @@
  * 不引入 Compose / Kotlin 依赖。
  */
 import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -21,12 +22,17 @@ import { colord } from '@/utils/color';
 
 import type { GlassButtonProps, GlassSurfaceProps } from './glassTypes';
 
-/** 高光 / 暗边 / 染色透明度：低到不遮住背后模糊，高到能借到语义色相 */
-const HIGHLIGHT_ALPHA = 0.34;
-const SHADE_ALPHA = 0.14;
-const TINT_ALPHA_BLUR = 0.08;
+/**
+ * 玻璃质感参数：Android 上 expo-blur 的模糊本身偏弱，靠「够可见的半透明染色 +
+ * 高亮顶部高光带 + 明暗描边」把玻璃观感做实，否则真机上看起来就是普通色块。
+ */
+const HIGHLIGHT_ALPHA = 0.8;
+const SHADE_ALPHA = 0.32;
+const TINT_ALPHA_BLUR = 0.3;
 /** 轻量模式（无 BlurView）靠更实的半透明底色撑出玻璃感 */
-const TINT_ALPHA_SOLID = 0.55;
+const TINT_ALPHA_SOLID = 0.7;
+/** 顶部高光渐变从该不透明度衰减到 0，模拟玻璃上沿的反射光带 */
+const GLOSS_ALPHA = 0.5;
 
 /** 玻璃观感 + 可选真毛玻璃的容器 */
 function GlassContainer({
@@ -43,16 +49,19 @@ function GlassContainer({
     const colors = useColors();
     // 语义色派生：高光用浅色、暗边用深色，染色用调用方给的语义 token
     const alpha = tintAlpha ?? (blur ? TINT_ALPHA_BLUR : TINT_ALPHA_SOLID);
-    const glass = useMemo(
-        () => ({
+    const glass = useMemo(() => {
+        const text = colord(colors.coverText);
+        return {
             tint: colord(colors[tint]).alpha(alpha).toRgbString(),
-            highlight: colord(colors.coverText)
-                .alpha(HIGHLIGHT_ALPHA)
-                .toRgbString(),
+            highlight: text.alpha(HIGHLIGHT_ALPHA).toRgbString(),
             shade: colord(colors.coverScrim).alpha(SHADE_ALPHA).toRgbString(),
-        }),
-        [colors, tint, alpha],
-    );
+            // 顶部高光带：白亮 → 透明；{@link LinearGradient} 要求至少两项
+            gloss: [
+                text.alpha(GLOSS_ALPHA).toRgbString(),
+                text.alpha(0).toRgbString(),
+            ] as const,
+        };
+    }, [colors, tint, alpha]);
 
     return (
         <View style={[styles.base, { borderRadius: radius[shape] }, style]}>
@@ -71,16 +80,25 @@ function GlassContainer({
                 pointerEvents="none"
             />
             {highlight ? (
-                <View
-                    style={[
-                        styles.highlightRing,
-                        {
-                            borderColor: glass.highlight,
-                            borderBottomColor: glass.shade,
-                        },
-                    ]}
-                    pointerEvents="none"
-                />
+                <>
+                    <LinearGradient
+                        colors={glass.gloss}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 0, y: 1 }}
+                        style={styles.gloss}
+                        pointerEvents="none"
+                    />
+                    <View
+                        style={[
+                            styles.highlightRing,
+                            {
+                                borderColor: glass.highlight,
+                                borderBottomColor: glass.shade,
+                            },
+                        ]}
+                        pointerEvents="none"
+                    />
+                </>
             ) : null}
             <View style={contentStyle}>{children}</View>
         </View>
@@ -138,5 +156,13 @@ const styles = StyleSheet.create({
     highlightRing: {
         ...StyleSheet.absoluteFill,
         borderWidth: borderWidth.hairline,
+    },
+    /** 顶部高光反射带：占容器上半，向下衰减到透明 */
+    gloss: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        top: 0,
+        height: '55%',
     },
 });

@@ -11,11 +11,15 @@ import {
     type LayoutChangeEvent,
     type NativeScrollEvent,
     type NativeSyntheticEvent,
-    type ScrollViewInstance,
 } from 'react-native';
 import Animated, {
+    cancelAnimation,
+    Easing,
     interpolate,
     interpolateColor,
+    scrollTo,
+    useAnimatedReaction,
+    useAnimatedRef,
     useAnimatedStyle,
     useSharedValue,
     withTiming,
@@ -52,6 +56,10 @@ import { SweptLyricLine } from './SweptLyricLine';
 const FADE_EDGE_LENGTH = 64;
 // 拖拽停止后 scrub 指示条保留时长，随后恢复自动居中
 const SCRUB_LINGER_MS = 1800;
+// 自动居中滚动时长与曲线：替代原生 scrollTo({animated}) 的机械感，用 UI 线程逐帧推进
+const AUTO_SCROLL_MS = 420;
+// 非激活行的基准不透明度：与激活行拉开层次，做出「唱过的淡出、未唱的朦胧」通透感
+const INACTIVE_LINE_OPACITY = 0.42;
 // seek 后等待当前行追上的兑底超时（接近末尾等永追不上时解除抑制）
 const SEEK_SETTLE_MS = 1200;
 
@@ -121,6 +129,15 @@ const LyricLine = memo(function LyricLineBase({
             [0, 1],
             [dimColor, activeColor],
         ),
+        // 激活行不透明、非激活行半透明，形成通透的层次；带柔和发光模拟玻璃上的光晕
+        opacity: interpolate(
+            progress.value,
+            [0, 1],
+            [INACTIVE_LINE_OPACITY, 1],
+        ),
+        textShadowColor: activeColor,
+        textShadowOffset: { width: 0, height: 0 },
+        textShadowRadius: interpolate(progress.value, [0, 1], [0, 18]),
         transform: [
             {
                 scale: interpolate(
@@ -175,7 +192,16 @@ export const LyricView = memo(function LyricViewBase() {
         Number.isFinite(totalDuration) &&
         totalDuration > 0;
 
-    const scrollRef = useRef<ScrollViewInstance>(null);
+    const scrollRef = useAnimatedRef<ScrollView>();
+    // UI 线程逐帧写入 ScrollView 的平滑滚动位置；原生 scrollTo({animated}) 在 Android 上很生硬
+    const scrollY = useSharedValue(0);
+    useAnimatedReaction(
+        () => scrollY.value,
+        y => {
+            scrollTo(scrollRef, 0, y, false);
+        },
+        [],
+    );
     const [viewportH, setViewportH] = useState(0);
     // 各行内容坐标（y + 高）：居中滚动与拖拽定位用，ref 避免布局回调触发重渲
     const lineLayouts = useRef<LineBox[]>([]);
@@ -203,9 +229,18 @@ export const LyricView = memo(function LyricViewBase() {
                 return;
             }
             const y = Math.max(0, l.y + l.height / 2 - viewportH / 2);
-            scrollRef.current?.scrollTo({ y, animated });
+            if (animated) {
+                scrollY.value = withTiming(y, {
+                    duration: AUTO_SCROLL_MS,
+                    easing: Easing.inOut(Easing.cubic),
+                });
+            } else {
+                // 首次定位 / 切译文：立即跳，不走动画
+                cancelAnimation(scrollY);
+                scrollY.value = y;
+            }
         },
-        [viewportH],
+        [viewportH, scrollY],
     );
 
     // 居中目标：拖拽中暂停；seek 后停在目标行等追上；否则跟当前行
@@ -249,7 +284,7 @@ export const LyricView = memo(function LyricViewBase() {
 
     // 拖动中约每 32ms 一次：行底单调时按已测行坐标二分 O(log n)，重新测量中坐标新旧混合时退回线性
     const findCenterIndex = useCallback(
-        (scrollY: number): number => {
+        (offsetY: number): number => {
             const layouts = lineLayouts.current;
             const count = lines.length;
             if (ascendingRef.current?.count !== count) {
@@ -261,7 +296,7 @@ export const LyricView = memo(function LyricViewBase() {
             return findLineAt(
                 layouts,
                 count,
-                scrollY + viewportH / 2,
+                offsetY + viewportH / 2,
                 ascendingRef.current.value,
             );
         },
@@ -286,13 +321,16 @@ export const LyricView = memo(function LyricViewBase() {
             }
             userScrolling.current = true;
             setPendingSeek(null);
+            // 接管滚动：停掉自动动画并把共享值同步到当前手势位置，避免放手后回跳
+            cancelAnimation(scrollY);
+            scrollY.value = e.nativeEvent.contentOffset.y;
             if (dismissTimer.current) {
                 clearTimeout(dismissTimer.current);
                 dismissTimer.current = null;
             }
             setScrubIndex(findCenterIndex(e.nativeEvent.contentOffset.y));
         },
-        [canSeek, findCenterIndex, setScrubIndex],
+        [canSeek, findCenterIndex, scrollY, setScrubIndex],
     );
 
     const onScroll = useCallback(
@@ -300,13 +338,15 @@ export const LyricView = memo(function LyricViewBase() {
             if (!userScrolling.current) {
                 return;
             }
+            // 手势期间让共享值跟随真实偏移，放手后自动居中才从当前位置平滑接管
+            scrollY.value = e.nativeEvent.contentOffset.y;
             if (dismissTimer.current) {
                 clearTimeout(dismissTimer.current);
                 dismissTimer.current = null;
             }
             setScrubIndex(findCenterIndex(e.nativeEvent.contentOffset.y));
         },
-        [findCenterIndex, setScrubIndex],
+        [findCenterIndex, scrollY, setScrubIndex],
     );
 
     // 内容尺寸变化（首次布局 / 切换译文）时把目标行居中；延一帧确保各行 onLayout 已更新

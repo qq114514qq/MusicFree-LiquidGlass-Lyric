@@ -73,6 +73,11 @@ const SweptChar = memo(function SweptCharBase({
         );
         return {
             color: interpolateColor(fill, [0, 1], [dimColor, activeColor]),
+            // 扫过的字带柔光，唱到的地方像被点亮；光晕强度随扫光进度增长
+            textShadowColor: activeColor,
+            textShadowOffset: { width: 0, height: 0 },
+            textShadowRadius: interpolate(fill, [0, 1], [0, 18]),
+            opacity: interpolate(fill, [0, 1], [0.55, 1]),
             // 扫到的字轻微放大，模拟 LyricKt 的强调；未扫到保持原尺寸
             transform: [{ scale: interpolate(fill, [0, 1], [1, ACTIVE_LINE_SCALE]) }],
         };

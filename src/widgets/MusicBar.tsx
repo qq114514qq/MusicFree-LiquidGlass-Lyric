@@ -116,7 +116,6 @@ function MusicBarProgress() {
  */
 export function MusicBar() {
     const t = useT();
-    const colors = useColors();
     const insets = useSafeAreaInsets();
     const navigation = useNavigation();
     const current = useCurrentMusic();
@@ -236,10 +235,10 @@ export function MusicBar() {
 
     return (
         <View
-            style={{
-                backgroundColor: colors.surface,
-                paddingBottom: insets.bottom,
-            }}
+            style={[
+                styles.barOuter,
+                { paddingBottom: insets.bottom },
+            ]}
         >
             <MusicBarProgress />
             <GlassSurface
@@ -356,6 +355,10 @@ export function musicBarRowLayoutFor(
 }
 
 const styles = StyleSheet.create({
+    // 容器透明，让内部 BlurView 真正采样到列表内容——否则模糊的是一层纯色，玻璃感全无
+    barOuter: {
+        backgroundColor: 'transparent',
+    },
     track: {
         position: 'absolute',
         top: 0,
